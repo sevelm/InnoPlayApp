@@ -53,6 +53,7 @@ class _ServersState extends State<Servers> {
       final search = widget.search;
       final results = search.servers;
       final last = search.last;
+      final lastVisible = last != null && results.any(last.matches);
       final busy = search.scanning;
       final missing = !busy && results.isEmpty;
       return Scaffold(
@@ -186,7 +187,7 @@ class _ServersState extends State<Servers> {
                                 server.address,
                                 if (last?.matches(server) == true)
                                   'Zuletzt verwendet',
-                              ].join(' · '),
+                              ].join('\n'),
                               style: const TextStyle(color: _muted),
                             ),
                             trailing: const Icon(
@@ -210,15 +211,20 @@ class _ServersState extends State<Servers> {
                     if (last != null && !busy)
                       Row(
                         children: [
-                          Expanded(
-                            child: Text(
-                              'Zuletzt verwendet · ${last.address}',
-                              style: const TextStyle(color: _muted),
+                          if (lastVisible)
+                            const Spacer()
+                          else
+                            Expanded(
+                              child: Text(
+                                'Zuletzt verwendet · ${last.address}',
+                                style: const TextStyle(color: _muted),
+                              ),
                             ),
-                          ),
                           TextButton(
                             onPressed: search.forget,
-                            child: const Text('Vergessen'),
+                            child: Text(
+                              lastVisible ? 'Server vergessen' : 'Vergessen',
+                            ),
                           ),
                         ],
                       ),

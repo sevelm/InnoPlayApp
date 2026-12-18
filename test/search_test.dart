@@ -128,6 +128,37 @@ void main() {
   );
 
   testWidgets(
+    'Server chooser identifies the last server once and can forget it',
+    (tester) async {
+      final memory = Memory(b);
+      final s = Search(
+        finders: [
+          () => Stream.fromIterable([a, b]),
+        ],
+        storage: memory,
+        validate: echo,
+      );
+      addTearDown(s.dispose);
+      s.start(reconnect: false);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Servers(search: s, onRefresh: s.start),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('2 Server gefunden'), findsOneWidget);
+      expect(find.textContaining(b.address), findsOneWidget);
+      expect(find.textContaining('Zuletzt verwendet'), findsOneWidget);
+      await tester.tap(find.text('Server vergessen'));
+      await tester.pump();
+      expect(memory.cached, isNull);
+      expect(find.textContaining('Zuletzt verwendet'), findsNothing);
+      expect(find.text(b.address), findsOneWidget);
+      expect(s.active, isNull);
+    },
+  );
+
+  testWidgets(
     'No long wait, useful manual errors and a retry on narrow screens',
     (tester) async {
       tester.view.physicalSize = const Size(320, 600);
