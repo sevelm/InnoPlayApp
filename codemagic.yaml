@@ -1,0 +1,76 @@
+# yaml-language-server: $schema=https://codemagic.io/codemagic-schema.json
+# No automatic triggers. InnoPlay is the repository root.
+workflows:
+  ios-check:
+    name: InnoPlay iOS - Build check (unsigned)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment: &ios_environment
+      flutter: 3.44.5
+      xcode: latest
+    scripts:
+      - &dependencies
+        name: Resolve pinned Flutter packages
+        script: flutter pub get --enforce-lockfile
+      - &analyze
+        name: Analyze Flutter code
+        script: flutter analyze --no-pub
+      - &tests
+        name: Run Flutter tests
+        script: flutter test --no-pub
+      - name: Build iOS without signing or publishing
+        script: flutter build ios --release --no-codesign --no-pub
+    artifacts:
+      - /tmp/xcodebuild_logs/*.log
+
+  ios-testflight:
+    name: InnoPlay iOS - Upload for TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    integrations:
+      app_store_connect: InnoPlay Codemagic
+    environment:
+      <<: *ios_environment
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: at.innotune.ip
+    scripts:
+      - *dependencies
+      - *analyze
+      - *tests
+      - name: Apply InnoPlay signing profile
+        script: xcode-project use-profiles
+      - name: Build and verify signed InnoPlay IPA
+        script: |
+          set -euo pipefail
+          : "${PROJECT_BUILD_NUMBER:?Codemagic project build number is required}"
+          # Opt in only with a provisioned Apple Multicast Networking entitlement.
+          if [ "${IOS_LMS_BROADCAST:-false}" = true ]; then
+            /usr/libexec/PlistBuddy -c 'Add :com.apple.developer.networking.multicast bool true' ios/Runner/Runner.entitlements
+          fi
+          flutter build ipa --release --no-pub \
+            --dart-define="IOS_LMS_BROADCAST=${IOS_LMS_BROADCAST:-false}" \
+            --build-number="$((PROJECT_BUILD_NUMBER + 18))" \
+            --export-options-plist="$HOME/export_options.plist"
+          shopt -s nullglob
+          ipa=(build/ios/ipa/*.ipa)
+          [[ ${#ipa[@]} == 1 && -s "${ipa[0]}" ]]
+          work="$(mktemp -d)"
+          unzip -q "${ipa[0]}" -d "$work"
+          app=("$work"/Payload/*.app)
+          [[ ${#app[@]} == 1 ]]
+          [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${app[0]}/Info.plist")" == at.innotune.ip ]]
+          if [ "${IOS_LMS_BROADCAST:-false}" = true ]; then
+            codesign -d --entitlements :- "${app[0]}" > "$work/signed.plist"
+            [[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.networking.multicast' "$work/signed.plist")" == true ]]
+          fi
+    artifacts:
+      - $CM_BUILD_DIR/build/ios/ipa/*.ipa
+      - $CM_BUILD_DIR/build/ios/archive/*.xcarchive/dSYMs/**/*.dSYM
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        # The manual workflow uploads a build. No review or automatic distribution.
+        submit_to_testflight: false
+        submit_to_app_store: false

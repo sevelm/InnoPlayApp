@@ -1,0 +1,166 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:innoplay/network.dart';
+import 'package:innoplay/search.dart';
+import 'package:innoplay/servers.dart';
+
+class Memory implements RecentServer {
+  Memory([this.cached]);
+  Server? cached;
+  @override
+  Future<Server?> read() async => cached;
+  @override
+  Future<void> write(Server? server) async {
+    cached = server;
+  }
+}
+
+final a = Server(addressUrl('192.168.50.101')!, name: 'innotune');
+final b = Server(
+  addressUrl('192.168.50.102')!,
+  name: 'innotune',
+  id: '112233445566112233445566',
+);
+Future<Server> echo(Server s) async => s;
+Future<void> flush() => Future<void>.delayed(Duration.zero);
+
+void main() {
+  test(
+    'Two Pis with the same LMS name appear once each, before timeout',
+    () async {
+      final s = Search(
+        finders: [
+          () => Stream.fromIterable([a, b, a]),
+          () => Stream.value(b),
+        ],
+        storage: Memory(),
+        validate: echo,
+      );
+      addTearDown(s.dispose);
+      s.start();
+      await flush();
+      expect(s.servers.map((el) => el.address), [a.address, b.address]);
+      expect(s.scanning, isTrue);
+      expect(s.active, isNull);
+    },
+  );
+
+  test(
+    'The saved Pi follows DHCP and the replacement at the old address is never opened',
+    () async {
+      final replacement = Server(b.url, id: '999999999999999999999999');
+      final moved = Server(addressUrl('192.168.50.103')!, id: b.id);
+      final memory = Memory(b);
+      final input = StreamController<Server>();
+      final s = Search(
+        finders: [() => input.stream],
+        storage: memory,
+        validate: (v) async => v.url == b.url ? replacement : moved,
+      );
+      addTearDown(s.dispose);
+      s.start();
+      await flush();
+      expect(s.active, isNull);
+      input.add(moved);
+      await flush();
+      expect(s.active, moved);
+      expect(memory.cached!.url, moved.url);
+      expect(input.hasListener, isFalse);
+    },
+  );
+
+  test(
+    'A legacy server connects by saved address even when DNS-SD fails',
+    () async {
+      final s = Search(
+        finders: [() => Stream.error(Exception('offline'))],
+        storage: Memory(a),
+        validate: echo,
+      );
+      addTearDown(s.dispose);
+      s.start();
+      await flush();
+      expect(s.active, a);
+      s.start(reconnect: false);
+      await flush();
+      expect(s.active, isNull);
+      expect(s.servers.single, a);
+      s.forget();
+      await flush();
+      expect(s.last, isNull);
+    },
+  );
+
+  test('Cancelled scans cannot overwrite a manual choice', () async {
+    final delayed = Completer<Server>();
+    final s = Search(
+      finders: [],
+      storage: Memory(a),
+      validate: (v) => v.url == a.url ? delayed.future : Future.value(b),
+    );
+    addTearDown(s.dispose);
+    s.start();
+    await flush();
+    s.beginManual();
+    await s.connect(b.url);
+    delayed.complete(a);
+    await flush();
+    expect(s.active, b);
+    expect(s.last, b);
+  });
+
+  test(
+    'A user typing an address keeps control during automatic reconnect',
+    () async {
+      final s = Search(finders: [], storage: Memory(a), validate: echo);
+      addTearDown(s.dispose);
+      s.start();
+      s.beginManual();
+      await flush();
+      expect(s.active, isNull);
+      expect(s.servers.single, a);
+      s.cancelManual();
+      s.offline();
+      expect(s.servers, isEmpty);
+      expect(s.problem, Problem.offline);
+    },
+  );
+
+  testWidgets(
+    'No long wait, useful manual errors and a retry on narrow screens',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final s = Search(
+        finders: [],
+        storage: Memory(),
+        validate: (s) async => throw const ProbeFailure(Problem.noInterface),
+      );
+      addTearDown(s.dispose);
+      s.start();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Servers(search: s, onRefresh: s.start),
+        ),
+      );
+      expect(find.text('Adresse manuell eingeben'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Kein Server gefunden'), findsOneWidget);
+      await tester.tap(find.text('Adresse manuell eingeben'));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), 'example.com');
+      await tester.tap(find.text('Verbinden'));
+      await tester.pump();
+      expect(find.textContaining('Bitte gib eine lokale'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), a.address);
+      await tester.ensureVisible(find.text('Verbinden'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Verbinden'));
+      await tester.pump();
+      expect(find.textContaining('InnoPlay-Oberfläche'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
