@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:innoplay/network.dart';
 import 'package:innoplay/search.dart';
 import 'package:innoplay/servers.dart';
+import 'package:innoplay/player.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 class Memory implements RecentServer {
   Memory([this.cached]);
@@ -26,6 +28,154 @@ Future<Server> echo(Server s) async => s;
 Future<void> flush() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  test(
+    'Disconnect from the web menu clears auto-connect, even after restart',
+    () async {
+      final memory = Memory(b);
+      final s = Search(finders: [], storage: memory, validate: echo);
+      addTearDown(s.dispose);
+      s.start();
+      await flush();
+      expect(s.active, b);
+      final decision = playerNavigation(
+        const NavigationRequest(url: 'innodeeplink://home', isMainFrame: true),
+        b.url,
+        s.disconnect,
+      );
+      expect(decision, NavigationDecision.prevent);
+      await flush();
+      expect(s.active, isNull);
+      expect(s.servers.single, b);
+      expect(memory.cached, isNull);
+      final restarted = Search(
+        finders: [() => Stream.value(b)],
+        storage: memory,
+        validate: echo,
+      );
+      addTearDown(restarted.dispose);
+      restarted.start();
+      await flush();
+      expect(restarted.active, isNull);
+      expect(restarted.servers.single, b);
+    },
+  );
+
+  test('Only the original top-level link disconnects the music controller', () {
+    var disconnects = 0;
+    NavigationDecision visit(String url, {bool main = true}) =>
+        playerNavigation(
+          NavigationRequest(url: url, isMainFrame: main),
+          a.url,
+          () => disconnects++,
+        );
+    expect(visit(a.url.toString()), NavigationDecision.navigate);
+    expect(visit(b.url.toString()), NavigationDecision.prevent);
+    expect(
+      visit('innodeeplink://home', main: false),
+      NavigationDecision.prevent,
+    );
+    expect(visit('innodeeplink://home.evil'), NavigationDecision.prevent);
+    expect(visit('innodeeplink://home/extra'), NavigationDecision.prevent);
+    expect(visit('https://example.com'), NavigationDecision.prevent);
+    expect(disconnects, 0);
+    expect(visit('innodeeplink://home/'), NavigationDecision.prevent);
+    expect(disconnects, 1);
+  });
+
+  test(
+    'An amp-only rack is excluded and a single LMS needs no extra request',
+    () async {
+      var calls = 0;
+      final s = Search(
+        finders: [
+          () => Stream.fromIterable([a, b, a]),
+        ],
+        storage: Memory(),
+        validate: (v) async =>
+            v == b ? throw const ProbeFailure(Problem.unavailable) : v,
+        loadZones: (url) async {
+          calls++;
+          return [];
+        },
+      );
+      addTearDown(s.dispose);
+      s.start();
+      await flush();
+      expect(s.servers, [a]);
+      expect(calls, 0);
+    },
+  );
+
+  test(
+    'Delayed zone details never block selection or leak into later searches',
+    () async {
+      final delayed = Completer<List<String>>();
+      final calls = <Uri>[];
+      final s = Search(
+        finders: [
+          () => Stream.fromIterable([a, b, a]),
+        ],
+        storage: Memory(),
+        validate: echo,
+        loadZones: (url) async {
+          calls.add(url);
+          if (url == a.url) return delayed.future;
+          throw const FormatException();
+        },
+      );
+      addTearDown(s.dispose);
+      s.start();
+      await flush();
+      expect(calls, [a.url, b.url]);
+      expect(s.servers, [a, b]);
+      s.select(a);
+      delayed.complete(['Küche']);
+      await flush();
+      expect(s.zonesFor(a), isEmpty);
+      expect(s.active, a);
+    },
+  );
+
+  testWidgets(
+    'Dark selector shows room names and addresses, hides board codes',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 650);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final rack = Server(b.url, name: 'InnoTune 445566', id: b.id);
+      final s = Search(
+        finders: [
+          () => Stream.fromIterable([a, rack]),
+        ],
+        storage: Memory(),
+        validate: echo,
+        loadZones: (url) async =>
+            url == a.url ? ['Küche', 'Bad'] : ['Werkstatt'],
+      );
+      addTearDown(s.dispose);
+      s.start();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: innoPlayTheme(),
+          home: Servers(search: s, onRefresh: s.start),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      expect(
+        Theme.of(tester.element(find.byType(Servers))).brightness,
+        Brightness.dark,
+      );
+      expect(find.text('InnoTune'), findsNWidgets(2));
+      expect(find.textContaining('445566'), findsNothing);
+      expect(find.text('Küche · Bad'), findsOneWidget);
+      expect(find.text('Werkstatt'), findsOneWidget);
+      expect(find.text(b.address), findsOneWidget);
+      await tester.tap(find.text('Werkstatt'));
+      expect(s.active, rack);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test(
     'Two Pis with the same LMS name appear once each, before timeout',
     () async {

@@ -4,7 +4,11 @@ InnoPlay verbindet ein iPhone, iPad oder Android-Gerät mit der InnoTune-Musikst
 
 ## Server finden
 
-Beim ersten Start den lokalen Netzwerkzugriff erlauben und den gewünschten Server antippen. Die Liste zeigt sofort bestätigte Treffer an. Nach drei Sekunden endet der Suchlauf. Eine IP-Adresse oder ein lokaler Name lässt sich auch direkt eingeben. Der Pfeil links oben in der Musiksteuerung führt zurück zur Serverauswahl.
+Beim ersten Start den lokalen Netzwerkzugriff erlauben und den gewünschten Server antippen. Die Liste zeigt sofort bestätigte Treffer an. Nach drei Sekunden endet der Suchlauf. Eine IP-Adresse oder ein lokaler Name lässt sich auch direkt eingeben.
+
+Ein Rack mit deaktiviertem Musikserver und ohne erreichbares InnoPlay auf dem LMS-Port erscheint nicht als eigene Anlage. Bei mehreren bestätigten Servern lädt die App im Hintergrund bis zu drei Beispielnamen aus den verbundenen Zonen je Server nach. Die Adresse bleibt sichtbar, auch wenn ein älterer Server keine Zonennamen liefert. Die technische Gerätekennung bleibt intern.
+
+Im Menü der Musiksteuerung führt **Verbindung trennen** zurück zur Suche und löscht die gespeicherte Serverauswahl. Der Link `innodeeplink://home` funktioniert auch im Verbindungsfehler der Weboberfläche. Musik und Zonen auf dem Server bleiben unverändert.
 
 Beim nächsten Start prüft die App den zuletzt gewählten Server parallel zur Suche. Raspberrys mit eigener InnoPlay-Kennung werden auch nach einem IP-Wechsel erkannt. Ältere Systeme ohne diese Kennung werden anhand der bisherigen Adresse und der erreichbaren InnoPlay-Oberfläche wiedererkannt. Bei mehreren Altanlagen mit wechselnden Adressen die Auswahl nach einem Netzwerkwechsel prüfen. Die Kennung dient der Zuordnung, sie authentifiziert den Server nicht. Die Steuerung ist für ein vertrauenswürdiges lokales IPv4-Netz ausgelegt.
 

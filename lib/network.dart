@@ -8,6 +8,10 @@ const discoveryPort = 3483;
 const bonjourType = '_innotune._tcp';
 const lmsQuery = 'eNAME\x00JSON\x00';
 final _identity = RegExp(r'^[0-9a-f]{24}$');
+final _defaultName = RegExp(
+  r'^innotune(?: [0-9a-f]{6}(?: #[0-9]+)?)?$',
+  caseSensitive: false,
+);
 
 /// The image's LMS UUID and library name can both be identical on two Pis.
 class Server {
@@ -18,8 +22,7 @@ class Server {
 
   String get address =>
       url.port == defaultPort ? url.host : '${url.host}:${url.port}';
-  String get label =>
-      id == null ? name : 'InnoTune ${id!.substring(18).toUpperCase()}';
+  String get label => _defaultName.hasMatch(name.trim()) ? 'InnoTune' : name;
 
   bool matches(Server found) =>
       id != null ? found.id == id : url == found.url && found.id == null;
@@ -200,11 +203,22 @@ bool permissionDenied(Object error) =>
     error is SocketException &&
     [1, 13, 10013].contains(error.osError?.errorCode);
 
-Future<String> _prefix(Uri url, int limit, Duration timeout) async {
+Future<String> _prefix(
+  Uri url,
+  int limit,
+  Duration timeout, {
+  String? post,
+}) async {
   final client = HttpClient()..findProxy = (_) => 'DIRECT';
   Future<String> fetch() async {
-    final req = await client.getUrl(url);
+    final req = post == null
+        ? await client.getUrl(url)
+        : await client.postUrl(url);
     req.followRedirects = false;
+    if (post != null) {
+      req.headers.contentType = ContentType.json;
+      req.write(post);
+    }
     final response = await req.close();
     if (response.statusCode != 200) {
       throw const ProbeFailure(Problem.noInterface);
@@ -223,6 +237,41 @@ Future<String> _prefix(Uri url, int limit, Duration timeout) async {
   } finally {
     client.close(force: true);
   }
+}
+
+// Show familiar room names first, even when LMS returns numbered amps first.
+List<String> zoneNames(Object? response) {
+  if (response is! Map || response['result'] is! Map) return [];
+  final players = response['result']['players_loop'];
+  if (players is! List) return [];
+  final rooms = <String>[];
+  final amps = <String>[];
+  final numbered = RegExp(r'^InnoAmp[ _-]*\d+$', caseSensitive: false);
+  for (final player in players) {
+    if (player is! Map || player['name'] is! String) continue;
+    final connected = player['connected'];
+    if (connected == 0 || connected == '0' || connected == false) continue;
+    final name = (player['name'] as String)
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (name.isEmpty || name.length > 100) continue;
+    (numbered.hasMatch(name) ? amps : rooms).add(name);
+  }
+  rooms.sort();
+  amps.sort();
+  return [...rooms, ...amps];
+}
+
+/// Read-only LMS query, only for distinguishing multiple verified servers.
+Future<List<String>> fetchZones(Uri url) async {
+  final data = await _prefix(
+    url.replace(path: '/jsonrpc.js'),
+    128 * 1024,
+    const Duration(milliseconds: 1000),
+    post:
+        '{"id":1,"method":"slim.request","params":["",["serverstatus",0,100]]}',
+  );
+  return zoneNames(jsonDecode(data));
 }
 
 Future<String?> _boardKey(Uri url) async {

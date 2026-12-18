@@ -17,6 +17,7 @@ void main() {
     InnoPlay(
       search: Search(
         storage: LocalServer(),
+        loadZones: fetchZones,
         finders: [
           bonjourSearch,
           if (Platform.isIOS) () => bonjourSearch(type: legacyType),
@@ -115,42 +116,36 @@ class _InnoPlayState extends State<InnoPlay> with WidgetsBindingObserver {
   void _choose() {
     retry?.cancel();
     reconnect = false;
-    model.start(reconnect: false);
+    if (model.active != null) {
+      model.disconnect();
+    } else {
+      model.start(reconnect: false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    const blue = Color(0xff21599b);
     return MaterialApp(
       title: 'InnoPlay',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xfff3f6fa),
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: blue,
-        ).copyWith(primary: blue),
-        inputDecorationTheme: const InputDecorationTheme(
-          border: OutlineInputBorder(),
+      theme: innoPlayTheme(),
+      home: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: ListenableBuilder(
+          listenable: model,
+          builder: (context, _) {
+            final server = model.active;
+            if (server != null) {
+              return Player(
+                key: ValueKey(server.url),
+                server: server,
+                onChoose: _choose,
+                onRetry: () => model.start(),
+              );
+            }
+            return Servers(search: model, onRefresh: _choose);
+          },
         ),
-      ),
-      home: ListenableBuilder(
-        listenable: model,
-        builder: (context, _) {
-          final server = model.active;
-          if (server != null) {
-            return Player(
-              key: ValueKey(server.url),
-              server: server,
-              onChoose: _choose,
-              onRetry: () => model.start(),
-            );
-          }
-          return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle.dark,
-            child: Servers(search: model, onRefresh: _choose),
-          );
-        },
       ),
     );
   }

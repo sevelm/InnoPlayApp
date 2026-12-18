@@ -46,6 +46,16 @@ Future<void> main(List<String> args) async {
   }, onError: (Object error) => stderr.writeln(error));
   await finished.future.timeout(const Duration(seconds: 5), onTimeout: () {});
   await sub.cancel();
+  if (ok.length > 1) {
+    await Future.wait(
+      ok.map((uri) async {
+        final names = await fetchZones(uri);
+        stdout.writeln(
+          '${uri.host} · ${names.length} Zonen · ${names.take(3).join(" / ")}',
+        );
+      }),
+    );
+  }
   if (ok.length != expected.length) {
     stderr.writeln(
       'Nicht gefunden: ${expected.difference(ok).map((u) => u.host).join(", ")}',

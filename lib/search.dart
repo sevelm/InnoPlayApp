@@ -27,11 +27,15 @@ class Search extends ChangeNotifier {
     required this.finders,
     required this.storage,
     this.validate = probe,
+    this.loadZones,
     this.window = const Duration(seconds: 3),
   });
   final List<Finder> finders;
   final RecentServer storage;
   final Validate validate;
+  final Future<List<String>> Function(Uri)? loadZones;
+  final _zones = <Uri, List<String>>{};
+  List<String> zonesFor(Server server) => _zones[server.url] ?? const [];
   final Duration window;
   final _listeners = <StreamSubscription<Server>>[];
   final _found = <Uri, Server>{};
@@ -59,6 +63,7 @@ class Search extends ChangeNotifier {
     scanning = false;
     manual = false;
     _pending.clear();
+    _zones.clear();
     for (final sub in _listeners) {
       unawaited(sub.cancel());
     }
@@ -151,6 +156,13 @@ class Search extends ChangeNotifier {
         return;
       }
       notifyListeners();
+      if (_found.length > 1 && loadZones != null && _valid(token)) {
+        for (final url in _found.keys) {
+          if (_zones.containsKey(url)) continue;
+          _zones[url] = const [];
+          unawaited(_describe(url, token));
+        }
+      }
     } on ProbeFailure catch (failure) {
       if (!_valid(token)) return;
       if (candidate.url.host == 'innotune.local' &&
@@ -165,6 +177,17 @@ class Search extends ChangeNotifier {
       notifyListeners();
     } finally {
       if (_valid(token)) _pending.remove(candidate.url);
+    }
+  }
+
+  Future<void> _describe(Uri url, int token) async {
+    try {
+      final names = await loadZones!(url);
+      if (!_valid(token) || names.isEmpty) return;
+      _zones[url] = names;
+      notifyListeners();
+    } catch (_) {
+      // An older LMS without player details remains selectable by address.
     }
   }
 
@@ -224,6 +247,14 @@ class Search extends ChangeNotifier {
     _auto = false;
     unawaited(_remember(null));
     notifyListeners();
+  }
+
+  void disconnect() {
+    final previous = active;
+    forget();
+    start(reconnect: false);
+    // Keep even a manually entered server available for a fresh selection.
+    if (previous != null) unawaited(_check(previous, _run));
   }
 
   void offline() {

@@ -16,6 +16,31 @@ Datagram packet(
 );
 
 void main() {
+  test('Only connected zones, room names before default amp labels', () {
+    expect(
+      zoneNames({
+        'result': {
+          'players_loop': [
+            {'name': 'InnoAmp 08', 'connected': 1},
+            {'name': 'Bad  OG', 'connected': '1'},
+            {'name': 'offline', 'connected': 0},
+            {'name': 'offline', 'connected': '0'},
+            {'name': '  '},
+            {'name': 123},
+            null,
+            {'name': 'Büro'},
+          ],
+        },
+      }),
+      ['Bad OG', 'Büro', 'InnoAmp 08'],
+    );
+    expect(zoneNames({'result': {}}), isEmpty);
+    expect(
+      Server(addressUrl('10.0.0.7')!, name: 'Haus West').label,
+      'Haus West',
+    );
+  });
+
   test('LMS 8.4 / 9.1 discovery request and real reply', () {
     expect(ascii.encode(lmsQuery), [101, 78, 65, 77, 69, 0, 74, 83, 79, 78, 0]);
     final result = lmsReply(packet('ENAME\x08innotuneJSON\x049000'))!;

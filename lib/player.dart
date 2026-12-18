@@ -3,6 +3,28 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'network.dart';
 
+// Both the menu and the connection-error dialog in the original /m/ skin
+// use this link. Handle it locally, without registering an OS URL scheme.
+NavigationDecision playerNavigation(
+  NavigationRequest request,
+  Uri server,
+  VoidCallback disconnect,
+) {
+  final uri = Uri.tryParse(request.url);
+  if (request.isMainFrame &&
+      (uri?.toString() == 'innodeeplink://home' ||
+          uri?.toString() == 'innodeeplink://home/')) {
+    disconnect();
+  }
+  return uri != null &&
+          uri.scheme == 'http' &&
+          uri.userInfo.isEmpty &&
+          uri.host == server.host &&
+          uri.port == server.port
+      ? NavigationDecision.navigate
+      : NavigationDecision.prevent;
+}
+
 class Player extends StatefulWidget {
   const Player({
     super.key,
@@ -23,6 +45,14 @@ class _PlayerState extends State<Player> {
   Timer? deadline;
   bool loading = true;
   bool failed = false;
+  bool leaving = false;
+
+  void _disconnect() {
+    if (!mounted || leaving) return;
+    leaving = true;
+    deadline?.cancel();
+    widget.onChoose();
+  }
 
   @override
   void initState() {
@@ -35,18 +65,12 @@ class _PlayerState extends State<Player> {
   Future<void> _open() async {
     try {
       await web.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await web.setBackgroundColor(const Color(0xff11151b));
       await web.setNavigationDelegate(
         NavigationDelegate(
-          onNavigationRequest: (request) {
-            final uri = Uri.tryParse(request.url);
-            return uri != null &&
-                    uri.scheme == 'http' &&
-                    uri.userInfo.isEmpty &&
-                    uri.host == widget.server.url.host &&
-                    uri.port == widget.server.url.port
-                ? NavigationDecision.navigate
-                : NavigationDecision.prevent;
-          },
+          onNavigationRequest: (request) => mounted && !leaving
+              ? playerNavigation(request, widget.server.url, _disconnect)
+              : NavigationDecision.prevent,
           onPageFinished: (_) async {
             if (!mounted || failed || !loading) return;
             try {
@@ -92,33 +116,11 @@ class _PlayerState extends State<Player> {
   Widget build(BuildContext context) => PopScope(
     canPop: false,
     onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) widget.onChoose();
+      if (!didPop) _disconnect();
     },
     child: Scaffold(
       backgroundColor: const Color(0xff11151b),
-      appBar: AppBar(
-        toolbarHeight: 46,
-        backgroundColor: const Color(0xff11151b),
-        foregroundColor: Colors.white,
-        leading: IconButton(
-          tooltip: 'Server wechseln',
-          onPressed: widget.onChoose,
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
-        ),
-        title: Text(
-          widget.server.label,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Neu verbinden',
-            onPressed: widget.onRetry,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
       body: SafeArea(
-        top: false,
         child: failed
             ? Center(
                 child: Padding(
@@ -137,7 +139,7 @@ class _PlayerState extends State<Player> {
                         child: const Text('Neu verbinden'),
                       ),
                       TextButton(
-                        onPressed: widget.onChoose,
+                        onPressed: _disconnect,
                         child: const Text(
                           'Server wechseln',
                           style: TextStyle(color: Colors.white),
