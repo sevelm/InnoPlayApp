@@ -33,6 +33,8 @@ Die Testdatei liegt unter `build/app/outputs/flutter-apk/app-debug.apk`. Für ei
 
 ## iOS mit Codemagic
 
+InnoPlay 2.0 setzt mindestens iOS 15 oder iPadOS 15 voraus. Diese Mindestversion gilt in allen drei Xcode-Konfigurationen (Debug, Profile und Release).
+
 Das Flutter-Projekt und [codemagic.yaml](codemagic.yaml) liegen gemeinsam im Hauptverzeichnis. Die beiden Workflows starten ausschließlich manuell. Der erste Build auf macOS prüft die native Integration.
 
 1. In Codemagic das App-Repository verbinden, die YAML-Konfiguration auswählen und zuerst `ios-check` ausführen. Dieser Workflow benötigt keine Apple-Schlüssel und lädt nichts hoch.

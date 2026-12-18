@@ -3,6 +3,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:innoplay/network.dart';
 
 void main() {
+  test('Debug, Profile and Release target iOS 15 for Xcode 27', () {
+    final project = File(
+      'ios/Runner.xcodeproj/project.pbxproj',
+    ).readAsStringSync();
+    final targets = RegExp(
+      r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*([^;]+);',
+    ).allMatches(project).map((match) => match[1]);
+    expect(targets, ['15.0', '15.0', '15.0']);
+  });
+
   test(
     'iOS bundle, declared Bonjour type and the two manual build modes agree',
     () {
